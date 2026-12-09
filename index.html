@@ -155,6 +155,7 @@ th, td { text-align: right; padding: 9px 6px; border-top: 1px solid var(--line);
 th { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-top: 0; }
 .ptable th:first-child, .ptable td:first-child { text-align: left; position: sticky; left: 0; background: var(--card); font-weight: 600; }
 .ptable small { color: var(--muted); }
+.ptable tr.sep td { position: sticky; left: 0; background: var(--soft); color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; text-align: left; padding: 6px 8px; border-top: 2px solid var(--line); }
 .ptable td.hi { color: var(--red); font-weight: 700; }
 .ptable td.good { color: var(--green); font-weight: 700; }
 .ptable td.warmth { color: var(--ink); font-weight: 700; text-decoration: underline; text-decoration-color: var(--amber); text-decoration-thickness: 3px; text-underline-offset: 3px; }
@@ -402,18 +403,33 @@ function renderHome() {
   const games = S.history.filter((g) => !start || new Date(g.ended_at) >= start);
   const stats = statsFor(games);
   // Uitschieters alleen uit spelers met genoeg potjes (3), zodat één potje niet alles bepaalt.
-  const minGames = stats.some((s) => s.played >= 3) ? 3 : 1;
-  const pool = stats.filter((s) => s.played >= minGames);
+  const minGames = stats.some((s) => s.played >= 3 && !isGuest(s.pid)) ? 3 : 1;
+  const pool = stats.filter((s) => s.played >= minGames && !isGuest(s.pid));
   const pick = (score) => [...pool].sort((a, b) => score(b) - score(a) || b.played - a.played)[0];
   const worst = pick((s) => s.fL);
   // Minste verliezer: laagste verliesfactor (bij gelijkspel wie de meeste potjes speelde), niet dezelfde als de pechvogel.
   const luckiest = [...pool].filter((s) => s !== worst || pool.length === 1)
     .sort((a, b) => a.fL - b.fL || b.played - a.played)[0];
   const smallest = pick((s) => s.fS);
-  const recL = [...stats].sort((a, b) => b.maxL - a.maxL || b.curL - a.curL)[0];
-  const recN = [...stats].sort((a, b) => b.maxN - a.maxN || b.curN - a.curN)[0];
+  const recL = stats.filter((x) => !isGuest(x.pid)).sort((a, b) => b.maxL - a.maxL || b.curL - a.curL)[0];
+  const recN = stats.filter((x) => !isGuest(x.pid)).sort((a, b) => b.maxN - a.maxN || b.curN - a.curN)[0];
   const last = games[0];
   const lastLosers = last ? last.game_players.filter((x) => x.lost).map((x) => nameOf(x.player_id)) : [];
+  // Klassement: huisgenoten bovenaan, gasten los eronder.
+  const house = stats.filter((x) => !isGuest(x.pid)), guests = stats.filter((x) => isGuest(x.pid));
+  const row = (s) => `<tr>
+          <td>${esc(nameOf(s.pid))}</td>
+          <td>${s.played}</td>
+          <td>${s.lost} <small>(${pct(s.lost, s.played)})</small></td>
+          <td class="${s.fL > 1 ? "hi" : ""}">${nl1(s.fL)}</td>
+          <td>${s.won} <small>(${pct(s.won, s.played)})</small></td>
+          <td class="${s.fW > 1 ? "good" : ""}">${nl1(s.fW)}</td>
+          <td>${s.small}</td>
+          <td>${nl1(s.small15 / s.played)}</td>
+          <td class="${s.fS > 1 ? "warmth" : ""}">${nl1(s.fS)}</td>
+          <td>${s.curL} <small>(rec. ${s.maxL})</small></td>
+          <td>${s.curN} <small>(rec. ${s.maxN})</small></td>
+        </tr>`;
   const card = (cls, label, s, value) => `<div class="cap ${cls}"><div class="sub">${label}</div>${
     s && value(s).ok ? `<div class="big">${esc(nameOf(s.pid))}</div><div class="sub">${value(s).text}</div>` : `<div class="big">–</div><div class="sub">nog niemand</div>`}</div>`;
 
@@ -442,19 +458,7 @@ function renderHome() {
       <h2>Per speler</h2>
       ${stats.length ? `<div class="tablewrap"><table class="ptable">
         <thead><tr><th>Speler</th><th>Potjes</th><th>Verloren</th><th>Factor</th><th>Gewonnen</th><th>Factor</th><th>Kleine sp.</th><th title="Gemiddeld per potje, omgerekend naar een potje tot 15">Per potje*</th><th>Factor</th><th>Verliesreeks</th><th>Zonder verlies</th></tr></thead>
-        <tbody>${stats.map((s) => `<tr>
-          <td>${esc(nameOf(s.pid))}${isGuest(s.pid) ? ' <span class="gtag">gast</span>' : ""}</td>
-          <td>${s.played}</td>
-          <td>${s.lost} <small>(${pct(s.lost, s.played)})</small></td>
-          <td class="${s.fL > 1 ? "hi" : ""}">${nl1(s.fL)}</td>
-          <td>${s.won} <small>(${pct(s.won, s.played)})</small></td>
-          <td class="${s.fW > 1 ? "good" : ""}">${nl1(s.fW)}</td>
-          <td>${s.small}</td>
-          <td>${nl1(s.small15 / s.played)}</td>
-          <td class="${s.fS > 1 ? "warmth" : ""}">${nl1(s.fS)}</td>
-          <td>${s.curL} <small>(rec. ${s.maxL})</small></td>
-          <td>${s.curN} <small>(rec. ${s.maxN})</small></td>
-        </tr>`).join("")}</tbody></table></div>
+        <tbody>${house.map(row).join("") || '<tr><td colspan="11" class="empty">Nog geen huisgenoten in deze periode.</td></tr>'}${guests.length ? `<tr class="sep"><td colspan="11">Gasten</td></tr>${guests.map(row).join("")}` : ""}</tbody></table></div>
         <p class="hint">Factor 1,0 is precies gemiddeld. Met 3 spelers verlies je verwacht 1 op de 3 potjes, met 5 spelers 1 op de 5. Factor 2,0 is twee keer zo vaak als verwacht. Bij kleine spelers word je per potje vergeleken met de anderen in hetzelfde potje, dus een kort potje (tot 10) telt vanzelf minder zwaar. *Per potje is omgerekend naar een potje tot 15. Reeksen: het eerste getal is de reeks van nu, "rec." het record.</p>`
         : `<p class="empty">Nog geen afgeronde potjes in deze periode.</p>`}
     </div>
